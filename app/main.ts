@@ -1,7 +1,9 @@
 import OpenAI from "openai";
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, writeFile, readdir } from "node:fs/promises";
 import { exec } from "node:child_process";
 import { promisify } from "node:util";
+import { parse } from "yaml";
+import { join } from "node:path";
 
 async function main() {
   const [, , flag, prompt] = process.argv;
@@ -21,10 +23,21 @@ async function main() {
     baseURL: baseURL,
   });
 
+  const skills = await getSkills();
+
+  const skillsPrompt = skills
+    .map((skill) => `- ${skill.name}: ${skill.description}`)
+    .join("\n");
+
+
   const messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
     {
       role: "user",
       content: prompt,
+    },
+    {
+      role: "system",
+      content: `You have access to the following skills: ${skillsPrompt}`,
     },
   ];
 
@@ -159,5 +172,34 @@ async function main() {
 }
 
 const execAsync = promisify(exec);
+
+async function getSkills() {
+  const skillsDirectory = ".claude/skills";
+
+  const skillFolders = await readdir(skillsDirectory);
+
+  const skills = [];
+
+  for (const folder of skillFolders) {
+    const skillFile = join(skillsDirectory, folder, "SKILL.md");
+
+    const content = await readFile(skillFile, "utf-8");
+
+    const frontmatter = content.match(/^---\s*\n([\s\S]*?)\n---/);
+
+    if (!frontmatter) {
+      continue;
+    }
+
+    const metadata = parse(frontmatter[1]);
+
+    skills.push({
+      name: metadata.name,
+      description: metadata.description,
+    });
+  }
+
+  return skills;
+}
 
 main();
