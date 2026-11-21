@@ -30,8 +30,7 @@ async function main() {
     .map((skill) => `- ${skill.name}: ${skill.description}`)
     .join("\n");
 
-  const userPrompt = loadInvokedSkill(prompt);
-
+  const userPrompt = await loadInvokedSkill(prompt);
 
   const messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
     {
