@@ -49,7 +49,7 @@ async function main() {
   }
 
   const toolRequested = response.choices[0].message.tool_calls.function.name;
-  const toolsArguments = JSON.parse(response.choices[0].tool_calls.function.arguments).file_path;
+  const toolsArguments = JSON.parse(response.choices[0].message.tool_calls.function.arguments).file_path;
   const fileContents = await readFile(filePath, "utf-8");
   if(toolRequested.length>0) {
     process.stdout.write(fileContents);
