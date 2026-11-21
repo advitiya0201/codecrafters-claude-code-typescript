@@ -19,53 +19,67 @@ async function main() {
     baseURL: baseURL,
   });
 
-  const response = await client.chat.completions.create({
-    model: "anthropic/claude-haiku-4.5",
-    messages: [{ role: "user", content: prompt }],
-    tools: [
-      {
-        "type": "function",
-        "function": {
-          "name": "Read",
-          "description": "Read and return the contents of a file",
-          "parameters": {
-            "type": "object",
-            "properties": {
-              "file_path": {
-                "type": "string",
-                "description": "The path to the file to read"
-              }
+  const messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
+    {
+      role: "user",
+      content: prompt,
+    },
+  ];
+
+  while (true) {
+    const response = await client.chat.completions.create({
+      model: "anthropic/claude-haiku-4.5",
+      messages: messages,
+      tools: [
+        {
+          type: "function",
+          function: {
+            name: "Read",
+            description: "Read and return the contents of a file",
+            parameters: {
+              type: "object",
+              properties: {
+                file_path: {
+                  type: "string",
+                  description: "The path to the file to read",
+                },
+              },
+              required: ["file_path"],
             },
-            "required": ["file_path"]
-          }
-        }
+          },
+        },
+      ],
+    });
+
+    const message = response.choices[0].message;
+
+    // Save the assistant's response to conversation history
+    messages.push(message);
+
+    // If the LLM has finished, print its final answer and exit
+    if (!message.tool_calls || message.tool_calls.length === 0) {
+      process.stdout.write(message.content ?? "");
+      break;
+    }
+
+    // Execute requested tools
+    for (const toolCall of message.tool_calls) {
+      if (toolCall.type !== "function") {
+        continue;
       }
-    ]
 
-  });
+      if (toolCall.function.name === "Read") {
+        const args = JSON.parse(toolCall.function.arguments);
+        const fileContents = await readFile(args.file_path, "utf-8");
 
-  if (!response.choices || response.choices.length === 0) {
-    throw new Error("no choices in response");
+        // Send the tool result back to the LLM
+        messages.push({
+          role: "tool",
+          tool_call_id: toolCall.id,
+          content: fileContents,
+        });
+      }
+    }
   }
-
-const message = response.choices[0].message;
-
-if (message.tool_calls && message.tool_calls.length > 0) {
-  const toolCall = message.tool_calls[0];
-
-  if (toolCall.type === "function" && toolCall.function.name === "Read") {
-    const toolArguments = JSON.parse(toolCall.function.arguments);
-    const filePath = toolArguments.file_path;
-
-    const fileContents = await readFile(filePath, "utf-8");
-
-    process.stdout.write(fileContents);
-  }
-} else {
-  console.log(message.content);
-}  // You can use print statements as follows for debugging, they'll be visible when running tests.
-  console.error("Logs from your program will appear here!");
-
+  main();
 }
-
-main();
