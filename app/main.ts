@@ -1,5 +1,7 @@
 import OpenAI from "openai";
 import { readFile, writeFile } from "node:fs/promises";
+import { exec } from "node:child_process";
+import { promisify } from "node:util";
 
 async function main() {
   const [, , flag, prompt] = process.argv;
@@ -69,6 +71,23 @@ async function main() {
             }
           }
         },
+        {
+          "type": "function",
+          "function": {
+            "name": "Bash",
+            "description": "Execute a shell command",
+            "parameters": {
+              "type": "object",
+              "required": ["command"],
+              "properties": {
+                "command": {
+                  "type": "string",
+                  "description": "The command to execute"
+                }
+              }
+            }
+          }
+        },
       ],
     });
 
@@ -108,9 +127,37 @@ async function main() {
           tool_call_id: toolCall.id,
           content: "File written successfully",
         });
+      } else if (toolCall.function.name === "Bash") {
+        const args = JSON.parse(toolCall.function.arguments);
+
+        let commandOutput = "";
+
+        try {
+          const { stdout, stderr } = await execAsync(args.command);
+          commandOutput = stdout + stderr;
+        } catch (error) {
+          const execError = error as {
+            stdout?: string;
+            stderr?: string;
+            message?: string;
+          };
+
+          commandOutput =
+            (execError.stdout ?? "") +
+            (execError.stderr ?? "") +
+            (execError.message ?? "");
+        }
+
+        messages.push({
+          role: "tool",
+          tool_call_id: toolCall.id,
+          content: commandOutput,
+        });
       }
     }
   }
 }
+
+const execAsync = promisify(exec);
 
 main();
