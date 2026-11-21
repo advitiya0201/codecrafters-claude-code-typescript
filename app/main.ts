@@ -1,4 +1,5 @@
 import OpenAI from "openai";
+import { readFile } from "node:fs/promises";
 
 async function main() {
   const [, , flag, prompt] = process.argv;
@@ -46,6 +47,12 @@ async function main() {
   if (!response.choices || response.choices.length === 0) {
     throw new Error("no choices in response");
   }
+
+  const toolRequested = response.choices[0].tool_calls.function.name;
+  const toolsArguments = JSON.parse(response.choices[0].tool_calls.function.arguments).file_path;
+  const fileContents = await readFile(filePath, "utf-8");
+  process.stdout.write(fileContents);
+
 
   // You can use print statements as follows for debugging, they'll be visible when running tests.
   console.error("Logs from your program will appear here!");
