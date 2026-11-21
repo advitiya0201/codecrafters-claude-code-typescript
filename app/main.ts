@@ -1,5 +1,5 @@
 import OpenAI from "openai";
-import { readFile } from "node:fs/promises";
+import { readFile writeFile } from "node:fs/promises";
 
 async function main() {
   const [, , flag, prompt] = process.argv;
@@ -19,68 +19,99 @@ async function main() {
     baseURL: baseURL,
   });
 
-const messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
-  {
-    role: "user",
-    content: prompt,
-  },
-];
+  const messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
+    {
+      role: "user",
+      content: prompt,
+    },
+  ];
 
-while (true) {
-  const response = await client.chat.completions.create({
-    model: "anthropic/claude-haiku-4.5",
-    messages: messages,
-    tools: [
-      {
-        type: "function",
-        function: {
-          name: "Read",
-          description: "Read and return the contents of a file",
-          parameters: {
-            type: "object",
-            properties: {
-              file_path: {
-                type: "string",
-                description: "The path to the file to read",
+  while (true) {
+    const response = await client.chat.completions.create({
+      model: "anthropic/claude-haiku-4.5",
+      messages: messages,
+      tools: [
+        {
+          type: "function",
+          function: {
+            name: "Read",
+            description: "Read and return the contents of a file",
+            parameters: {
+              type: "object",
+              properties: {
+                file_path: {
+                  type: "string",
+                  description: "The path to the file to read",
+                },
               },
+              required: ["file_path"],
             },
-            required: ["file_path"],
           },
         },
-      },
-    ],
-  });
+        {
+          "type": "function",
+          "function": {
+            "name": "Write",
+            "description": "Write content to a file",
+            "parameters": {
+              "type": "object",
+              "required": ["file_path", "content"],
+              "properties": {
+                "file_path": {
+                  "type": "string",
+                  "description": "The path of the file to write to"
+                },
+                "content": {
+                  "type": "string",
+                  "description": "The content to write to the file"
+                }
+              }
+            }
+          }
+        }
 
-  const message = response.choices[0].message;
+      ],
+    });
 
-  // Save the assistant's response to conversation history
-  messages.push(message);
+    const message = response.choices[0].message;
 
-  // If the LLM has finished, print its final answer and exit
-  if (!message.tool_calls || message.tool_calls.length === 0) {
-    process.stdout.write(message.content ?? "");
-    break;
-  }
+    // Save the assistant's response to conversation history
+    messages.push(message);
 
-  // Execute requested tools
-  for (const toolCall of message.tool_calls) {
-    if (toolCall.type !== "function") {
-      continue;
+    // If the LLM has finished, print its final answer and exit
+    if (!message.tool_calls || message.tool_calls.length === 0) {
+      process.stdout.write(message.content ?? "");
+      break;
     }
 
-    if (toolCall.function.name === "Read") {
-      const args = JSON.parse(toolCall.function.arguments);
-      const fileContents = await readFile(args.file_path, "utf-8");
+    // Execute requested tools
+    for (const toolCall of message.tool_calls) {
+      if (toolCall.type !== "function") {
+        continue;
+      }
 
-      // Send the tool result back to the LLM
-      messages.push({
-        role: "tool",
-        tool_call_id: toolCall.id,
-        content: fileContents,
-      });
+      if (toolCall.function.name === "Read") {
+        const args = JSON.parse(toolCall.function.arguments);
+        const fileContents = await readFile(args.file_path, "utf-8");
+
+        // Send the tool result back to the LLM
+        messages.push({
+          role: "tool",
+          tool_call_id: toolCall.id,
+          content: fileContents,
+        });
+      } else if (toolCall.function.name === "Write") {
+        const args = JSON.parse(toolCall.function.arguments);
+        const fileContents = await writeFile(args.filePath, args.content);
+        // Send the tool result back to the LLM
+        messages.push({
+          role: "tool",
+          tool_call_id: toolCall.id,
+          content: fileContents,
+        });
+      }
     }
   }
-}
 }
 
 main();
