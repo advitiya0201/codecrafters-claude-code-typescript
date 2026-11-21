@@ -68,8 +68,7 @@ async function main() {
               }
             }
           }
-        }
-
+        },
       ],
     });
 
@@ -102,7 +101,7 @@ async function main() {
         });
       } else if (toolCall.function.name === "Write") {
         const args = JSON.parse(toolCall.function.arguments);
-        const fileContents = await writeFile(args.filePath, args.content);
+        const fileContents = await writeFile(args.file_path, args.content);
         // Send the tool result back to the LLM
         messages.push({
           role: "tool",
