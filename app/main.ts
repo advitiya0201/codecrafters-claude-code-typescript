@@ -106,7 +106,7 @@ async function main() {
         messages.push({
           role: "tool",
           tool_call_id: toolCall.id,
-          content: fileContents,
+          content: "File written successfully",
         });
       }
     }
