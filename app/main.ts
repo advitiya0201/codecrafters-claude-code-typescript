@@ -48,15 +48,20 @@ async function main() {
     throw new Error("no choices in response");
   }
 
-  const toolRequested = response.choices[0].message.tool_calls.function.name;
-  const toolsArguments = JSON.parse(response.choices[0].message.tool_calls.function.arguments).file_path;
-  const fileContents = await readFile(filePath, "utf-8");
-  if(toolRequested.length>0) {
-    process.stdout.write(fileContents);
-  } else {
-      console.log(response.choices[0].message.content);
-  }
+  if (message.tool_calls && message.tool_calls.length > 0) {
+    const toolCall = message.tool_calls[0];
 
+    if (toolCall.type === "function" && toolCall.function.name === "Read") {
+      const toolArguments = JSON.parse(toolCall.function.arguments);
+      const filePath = toolArguments.file_path;
+
+      const fileContents = await readFile(filePath, "utf-8");
+
+      process.stdout.write(fileContents);
+    }
+  } else {
+    console.log(message.content);
+  }
   // You can use print statements as follows for debugging, they'll be visible when running tests.
   console.error("Logs from your program will appear here!");
 
