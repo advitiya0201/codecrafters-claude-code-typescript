@@ -51,8 +51,11 @@ async function main() {
   const toolRequested = response.choices[0].tool_calls.function.name;
   const toolsArguments = JSON.parse(response.choices[0].tool_calls.function.arguments).file_path;
   const fileContents = await readFile(filePath, "utf-8");
-  process.stdout.write(fileContents);
-
+  if(toolRequested.length>0) {
+    process.stdout.write(fileContents);
+  } else {
+      console.log(response.choices[0].message.content);
+  }
 
   // You can use print statements as follows for debugging, they'll be visible when running tests.
   console.error("Logs from your program will appear here!");
