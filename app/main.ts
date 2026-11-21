@@ -4,6 +4,7 @@ import { exec } from "node:child_process";
 import { promisify } from "node:util";
 import { parse } from "yaml";
 import { join } from "node:path";
+import { loadInvokedSkill } from "./utils.ts";
 
 async function main() {
   const [, , flag, prompt] = process.argv;
@@ -29,11 +30,13 @@ async function main() {
     .map((skill) => `- ${skill.name}: ${skill.description}`)
     .join("\n");
 
+  const userPrompt = loadInvokedSkill(prompt);
+
 
   const messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
     {
       role: "user",
-      content: prompt,
+      content: userPrompt,
     },
     {
       role: "system",
