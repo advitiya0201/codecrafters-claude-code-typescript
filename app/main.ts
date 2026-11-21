@@ -174,7 +174,7 @@ async function main() {
 const execAsync = promisify(exec);
 
 async function getSkills() {
-  const skillsDirectory = ".claude/skills";
+  const skillsDirectory = "./.claude/skills";
 
   const skillFolders = await readdir(skillsDirectory);
 
