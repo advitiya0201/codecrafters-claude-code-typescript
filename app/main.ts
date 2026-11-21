@@ -48,7 +48,7 @@ async function main() {
     throw new Error("no choices in response");
   }
 
-  const toolRequested = response.choices[0].tool_calls.function.name;
+  const toolRequested = response.choices[0].message.tool_calls.function.name;
   const toolsArguments = JSON.parse(response.choices[0].tool_calls.function.arguments).file_path;
   const fileContents = await readFile(filePath, "utf-8");
   if(toolRequested.length>0) {
