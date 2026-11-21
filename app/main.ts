@@ -1,5 +1,5 @@
 import OpenAI from "openai";
-import { readFile writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 
 async function main() {
   const [, , flag, prompt] = process.argv;
