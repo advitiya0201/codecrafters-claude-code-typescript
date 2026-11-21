@@ -176,7 +176,17 @@ const execAsync = promisify(exec);
 async function getSkills() {
   const skillsDirectory = "./.claude/skills";
 
-  const skillFolders = await readdir(skillsDirectory);
+  let skillFolders: string[];
+
+  try {
+    skillFolders = await readdir(skillsDirectory);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return [];
+    }
+
+    throw error;
+  }
 
   const skills = [];
 
