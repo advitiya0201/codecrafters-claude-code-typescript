@@ -7,8 +7,11 @@ export async function loadInvokedSkill(prompt: string): Promise<string> {
     return prompt;
   }
 
-  // Extract the skill name from the prompt
-  const skillName = prompt.slice(1).split(/\s+/)[0];
+  // Extract the skill name and arguments
+  const parts = prompt.slice(1).split(/\s+/);
+  const skillName = parts[0];
+  const args = parts.slice(1);
+  const fullArguments = args.join(" ");
 
   // Construct the path to the skill file
   const skillFile = join(
@@ -28,5 +31,15 @@ export async function loadInvokedSkill(prompt: string): Promise<string> {
     throw new Error(`Invalid skill file: ${skillFile}`);
   }
 
-  return match[1].trim();
+  let skillBody = match[1].trim();
+
+  // Replace $ARGUMENTS with all passed arguments
+  skillBody = skillBody.replace(/\$ARGUMENTS/g, fullArguments);
+
+  // Replace positional arguments ($0, $1, $2, etc.)
+  skillBody = skillBody.replace(/\$(\d+)/g, (_, index) => {
+    return args[Number(index)] ?? "";
+  });
+
+  return skillBody;
 }
