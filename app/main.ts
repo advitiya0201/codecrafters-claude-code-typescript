@@ -38,7 +38,7 @@ async function main() {
     },
     {
       role: "system",
-      content: `You have access to the following skills: ${skillsPrompt} If a skill matches the user's request, call the Skill tool with its name and follow the instructions it returns.`,
+      content: `You have access to the following skills: ${skillsPrompt}`,
     },
   ];
 
@@ -106,6 +106,37 @@ async function main() {
           role: "tool",
           tool_call_id: toolCall.id,
           content: commandOutput,
+        });
+      } else if (toolCall.function.name === "Skill") {
+        const args = JSON.parse(toolCall.function.arguments);
+        const skillName = args.skill_name;
+
+        const skillFile = join(
+          ".claude",
+          "skills",
+          skillName,
+          "SKILL.md"
+        );
+
+        // Read the skill file
+        const content = await readFile(skillFile, "utf-8");
+
+        // Extract everything after the YAML frontmatter
+        const match = content.match(
+          /^---\s*\n[\s\S]*?\n---\s*\n?([\s\S]*)$/
+        );
+
+        if (!match) {
+          throw new Error(`Invalid skill file: ${skillFile}`);
+        }
+
+        const skillBody = match[1].trim();
+
+        // Send the skill instructions back to the LLM
+        messages.push({
+          role: "tool",
+          tool_call_id: toolCall.id,
+          content: skillBody,
         });
       }
     }
