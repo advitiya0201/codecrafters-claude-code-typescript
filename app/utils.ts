@@ -1,5 +1,45 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { parse } from "yaml";
+
+export async function getSkills() {
+  const skillsDirectory = "./.claude/skills";
+
+  let skillFolders: string[];
+
+  try {
+    skillFolders = await readdir(skillsDirectory);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return [];
+    }
+
+    throw error;
+  }
+
+  const skills = [];
+
+  for (const folder of skillFolders) {
+    const skillFile = join(skillsDirectory, folder, "SKILL.md");
+
+    const content = await readFile(skillFile, "utf-8");
+
+    const frontmatter = content.match(/^---\s*\n([\s\S]*?)\n---/);
+
+    if (!frontmatter) {
+      continue;
+    }
+
+    const metadata = parse(frontmatter[1]);
+
+    skills.push({
+      name: metadata.name,
+      description: metadata.description,
+    });
+  }
+
+  return skills;
+}
 
 export async function loadInvokedSkill(prompt: string): Promise<string> {
     // If the prompt doesn't start with "/", it's not a skill invocation

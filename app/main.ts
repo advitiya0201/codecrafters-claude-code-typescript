@@ -2,9 +2,8 @@ import OpenAI from "openai";
 import { readFile, writeFile, readdir } from "node:fs/promises";
 import { exec } from "node:child_process";
 import { promisify } from "node:util";
-import { parse } from "yaml";
-import { join } from "node:path";
-import { loadInvokedSkill } from "./utils.ts";
+import { loadInvokedSkill, getSkills } from "./utils.ts";
+import { tools } from "./constants.ts";
 
 async function main() {
   const [, , flag, prompt] = process.argv;
@@ -39,7 +38,7 @@ async function main() {
     },
     {
       role: "system",
-      content: `You have access to the following skills: ${skillsPrompt}`,
+      content: `You have access to the following skills: ${skillsPrompt} If a skill matches the user's request, call the Skill tool with its name and follow the instructions it returns.`,
     },
   ];
 
@@ -47,63 +46,7 @@ async function main() {
     const response = await client.chat.completions.create({
       model: "anthropic/claude-haiku-4.5",
       messages: messages,
-      tools: [
-        {
-          type: "function",
-          function: {
-            name: "Read",
-            description: "Read and return the contents of a file",
-            parameters: {
-              type: "object",
-              properties: {
-                file_path: {
-                  type: "string",
-                  description: "The path to the file to read",
-                },
-              },
-              required: ["file_path"],
-            },
-          },
-        },
-        {
-          "type": "function",
-          "function": {
-            "name": "Write",
-            "description": "Write content to a file",
-            "parameters": {
-              "type": "object",
-              "required": ["file_path", "content"],
-              "properties": {
-                "file_path": {
-                  "type": "string",
-                  "description": "The path of the file to write to"
-                },
-                "content": {
-                  "type": "string",
-                  "description": "The content to write to the file"
-                }
-              }
-            }
-          }
-        },
-        {
-          "type": "function",
-          "function": {
-            "name": "Bash",
-            "description": "Execute a shell command",
-            "parameters": {
-              "type": "object",
-              "required": ["command"],
-              "properties": {
-                "command": {
-                  "type": "string",
-                  "description": "The command to execute"
-                }
-              }
-            }
-          }
-        },
-      ],
+      tools: tools,
     });
 
     const message = response.choices[0].message;
@@ -122,11 +65,10 @@ async function main() {
       if (toolCall.type !== "function") {
         continue;
       }
+      const args = JSON.parse(toolCall.function.arguments);
 
       if (toolCall.function.name === "Read") {
-        const args = JSON.parse(toolCall.function.arguments);
         const fileContents = await readFile(args.file_path, "utf-8");
-
         // Send the tool result back to the LLM
         messages.push({
           role: "tool",
@@ -134,8 +76,6 @@ async function main() {
           content: fileContents,
         });
       } else if (toolCall.function.name === "Write") {
-        const args = JSON.parse(toolCall.function.arguments);
-        const fileContents = await writeFile(args.file_path, args.content);
         // Send the tool result back to the LLM
         messages.push({
           role: "tool",
@@ -143,7 +83,6 @@ async function main() {
           content: "File written successfully",
         });
       } else if (toolCall.function.name === "Bash") {
-        const args = JSON.parse(toolCall.function.arguments);
 
         let commandOutput = "";
 
@@ -175,43 +114,5 @@ async function main() {
 
 const execAsync = promisify(exec);
 
-async function getSkills() {
-  const skillsDirectory = "./.claude/skills";
-
-  let skillFolders: string[];
-
-  try {
-    skillFolders = await readdir(skillsDirectory);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-      return [];
-    }
-
-    throw error;
-  }
-
-  const skills = [];
-
-  for (const folder of skillFolders) {
-    const skillFile = join(skillsDirectory, folder, "SKILL.md");
-
-    const content = await readFile(skillFile, "utf-8");
-
-    const frontmatter = content.match(/^---\s*\n([\s\S]*?)\n---/);
-
-    if (!frontmatter) {
-      continue;
-    }
-
-    const metadata = parse(frontmatter[1]);
-
-    skills.push({
-      name: metadata.name,
-      description: metadata.description,
-    });
-  }
-
-  return skills;
-}
 
 main();
