@@ -139,7 +139,7 @@ async function runAgent(
             },
           ];
 
-          const subAgentResponse = await runAgent(subAgentMessages);
+          const subAgentResponse = await runAgent(client, subAgentMessages);
 
           result = `Skill ${skillName} ran in a separate context and returned: ${subAgentResponse}`;
         } else {
