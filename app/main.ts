@@ -2,6 +2,7 @@ import OpenAI from "openai";
 import { readFile } from "node:fs/promises";
 import { exec } from "node:child_process";
 import { promisify } from "node:util";
+import { join } from "node:path";
 import { loadInvokedSkill, getSkills } from "./utils.ts";
 import { tools } from "./constants.ts";
 
