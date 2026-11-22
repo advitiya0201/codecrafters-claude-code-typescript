@@ -1,5 +1,5 @@
 import OpenAI from "openai";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { exec } from "node:child_process";
 import { promisify } from "node:util";
 import { join } from "node:path";
@@ -77,6 +77,7 @@ async function main() {
           content: fileContents,
         });
       } else if (toolCall.function.name === "Write") {
+        const fileContents = await writeFile(args.file_path, args.content);
         // Send the tool result back to the LLM
         messages.push({
           role: "tool",
@@ -109,35 +110,18 @@ async function main() {
           content: commandOutput,
         });
       } else if (toolCall.function.name === "Skill") {
-        const args = JSON.parse(toolCall.function.arguments);
-        const skillName = args.skill_name;
 
-        const skillFile = join(
-          ".claude",
-          "skills",
-          skillName,
-          "SKILL.md"
-        );
+        const skillName = args.name;
+        const skillArgs = args.args ?? "";
 
-        // Read the skill file
-        const content = await readFile(skillFile, "utf-8");
+        const skillPrompt = `/${skillName} ${skillArgs}`;
 
-        // Extract everything after the YAML frontmatter
-        const match = content.match(
-          /^---\s*\n[\s\S]*?\n---\s*\n?([\s\S]*)$/
-        );
+        const skillContent = await loadInvokedSkill(skillPrompt);
 
-        if (!match) {
-          throw new Error(`Invalid skill file: ${skillFile}`);
-        }
-
-        const skillBody = match[1].trim();
-
-        // Send the skill instructions back to the LLM
         messages.push({
           role: "tool",
           tool_call_id: toolCall.id,
-          content: skillBody,
+          content: skillContent,
         });
       }
     }
