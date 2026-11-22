@@ -1,45 +1,65 @@
-import { readFile, writeFile, readdir } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 export async function loadInvokedSkill(prompt: string): Promise<string> {
-  // If the prompt doesn't start with "/", it's not a skill invocation
-  if (!prompt.startsWith("/")) {
-    return prompt;
-  }
+    // If the prompt doesn't start with "/", it's not a skill invocation
+    if (!prompt.startsWith("/")) {
+        return prompt;
+    }
 
-  // Extract the skill name and arguments
-  const parts = prompt.slice(1).split(/\s+/);
-  const skillName = parts[0];
-  const args = parts.slice(1);
-  const fullArguments = args.join(" ");
+    // Split the prompt into tokens
+    const parts = prompt.split(/\s+/);
 
-  // Construct the path to the skill file
-  const skillFile = join(
-    ".claude",
-    "skills",
-    skillName,
-    "SKILL.md"
-  );
+    // Extract all consecutive skill names at the beginning
+    const skillNames: string[] = [];
+    let index = 0;
 
-  // Read the skill file
-  const content = await readFile(skillFile, "utf-8");
+    while (index < parts.length && parts[index].startsWith("/")) {
+        skillNames.push(parts[index].slice(1));
+        index++;
+    }
 
-  // Extract everything after the YAML frontmatter
-  const match = content.match(/^---\s*\n[\s\S]*?\n---\s*\n?([\s\S]*)$/);
+    // Extract the remaining arguments
+    const args = parts.slice(index);
+    const fullArguments = args.join(" ");
 
-  if (!match) {
-    throw new Error(`Invalid skill file: ${skillFile}`);
-  }
+    // Load and process each skill
+    const skillBodies: string[] = [];
 
-  let skillBody = match[1].trim();
+    for (const skillName of skillNames) {
+        // Construct the path to the skill file
+        const skillFile = join(
+            ".claude",
+            "skills",
+            skillName,
+            "SKILL.md"
+        );
 
-  // Replace $ARGUMENTS with all passed arguments
-  skillBody = skillBody.replace(/\$ARGUMENTS/g, fullArguments);
+        // Read the skill file
+        const content = await readFile(skillFile, "utf-8");
 
-  // Replace positional arguments ($0, $1, $2, etc.)
-  skillBody = skillBody.replace(/\$(\d+)/g, (_, index) => {
-    return args[Number(index)] ?? "";
-  });
+        // Extract everything after the YAML frontmatter
+        const match = content.match(
+            /^---\s*\n[\s\S]*?\n---\s*\n?([\s\S]*)$/
+        );
 
-  return skillBody;
+        if (!match) {
+            throw new Error(`Invalid skill file: ${skillFile}`);
+        }
+
+        let skillBody = match[1].trim();
+
+        // Replace $ARGUMENTS with all passed arguments
+        skillBody = skillBody.replace(/\$ARGUMENTS/g, fullArguments);
+
+        // Replace positional arguments ($0, $1, $2, etc.)
+        skillBody = skillBody.replace(/\$(\d+)/g, (_match: string, index: string) => {
+            return args[Number(index)] ?? "";
+        });
+
+        skillBodies.push(skillBody);
+    }
+
+    // Combine all skill bodies
+    return skillBodies.join("\n\n");
 }
