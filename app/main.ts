@@ -3,7 +3,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { exec } from "node:child_process";
 import { promisify } from "node:util";
 import { join } from "node:path";
-import { loadInvokedSkill, getSkills } from "./utils.ts";
+import { loadInvokedSkill, getSkills, getSkillMetadata } from "./utils.ts";
 import { tools } from "./constants.ts";
 
 async function main() {
@@ -43,6 +43,13 @@ async function main() {
     },
   ];
 
+  const response = await runAgent(messages);
+  process.stdout.write(response);
+}
+
+const execAsync = promisify(exec);
+
+async function runAgent(messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[]) {
   while (true) {
     const response = await client.chat.completions.create({
       model: "anthropic/claude-haiku-4.5",
@@ -57,8 +64,7 @@ async function main() {
 
     // If the LLM has finished, print its final answer and exit
     if (!message.tool_calls || message.tool_calls.length === 0) {
-      process.stdout.write(message.content ?? "");
-      break;
+      return message.content ?? "";
     }
 
     // Execute requested tools
@@ -110,6 +116,7 @@ async function main() {
           content: commandOutput,
         });
       } else if (toolCall.function.name === "Skill") {
+        const args = JSON.parse(toolCall.function.arguments);
 
         const skillName = args.name;
         const skillArgs = args.args ?? "";
@@ -118,17 +125,32 @@ async function main() {
 
         const skillContent = await loadInvokedSkill(skillPrompt);
 
+        const metadata = await getSkillMetadata(skillName);
+
+        let result: string;
+
+        if (metadata.context === "fork") {
+          const subAgentMessages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
+            {
+              role: "user",
+              content: skillContent,
+            },
+          ];
+
+          const subAgentResponse = await runAgent(subAgentMessages);
+
+          result = `Skill ${skillName} ran in a separate context and returned: ${subAgentResponse}`;
+        } else {
+          result = skillContent;
+        }
+
         messages.push({
           role: "tool",
           tool_call_id: toolCall.id,
-          content: skillContent,
+          content: result,
         });
       }
     }
   }
 }
-
-const execAsync = promisify(exec);
-
-
 main();

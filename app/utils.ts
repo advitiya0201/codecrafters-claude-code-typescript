@@ -103,3 +103,19 @@ export async function loadInvokedSkill(prompt: string): Promise<string> {
     // Combine all skill bodies
     return skillBodies.join("\n\n");
 }
+
+export async function getSkillMetadata(skillName: string) {
+  const skillFile = join(".claude", "skills", skillName, "SKILL.md");
+
+  const content = await readFile(skillFile, "utf-8");
+
+  const match = content.match(
+    /^---\s*\n([\s\S]*?)\n---\s*\n?([\s\S]*)$/
+  );
+
+  if (!match) {
+    throw new Error(`Invalid skill file: ${skillFile}`);
+  }
+
+  return parse(match[1]);
+}
