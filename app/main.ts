@@ -1,5 +1,5 @@
 import OpenAI from "openai";
-import { readFile, writeFile, readdir } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { exec } from "node:child_process";
 import { promisify } from "node:util";
 import { loadInvokedSkill, getSkills } from "./utils.ts";
