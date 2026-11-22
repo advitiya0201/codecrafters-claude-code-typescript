@@ -43,13 +43,15 @@ async function main() {
     },
   ];
 
-  const response = await runAgent(messages);
+  const response = await runAgent(client, messages);
   process.stdout.write(response);
 }
 
 const execAsync = promisify(exec);
 
-async function runAgent(messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[]) {
+async function runAgent(
+  client: OpenAI,
+  messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[]) {
   while (true) {
     const response = await client.chat.completions.create({
       model: "anthropic/claude-haiku-4.5",
