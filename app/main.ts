@@ -2,10 +2,11 @@ import OpenAI from "openai";
 import { readFile, writeFile } from "node:fs/promises";
 import { exec } from "node:child_process";
 import { promisify } from "node:util";
-import { join } from "node:path";
+import { join, resolve, extname, relative } from "node:path";
 import { loadInvokedSkill, getSkills, getSkillMetadata } from "./utils.ts";
 import { tools, lspTool } from "./constants.ts";
 import { LSPClient } from "./lsp_client.ts";
+import { pathToFileURL, fileURLToPath } from "node:url";
 
 async function main() {
   const [, , flag, prompt] = process.argv;
@@ -26,6 +27,7 @@ async function main() {
   });
 
   const lspClient = await LSPClient.fromEnvironment();
+  const openedDocuments = new Set<string>();
 
   const skills = await getSkills();
 
@@ -46,7 +48,12 @@ async function main() {
     },
   ];
 
-  const response = await runAgent(client, lspClient, messages);
+  const response = await runAgent(
+    client,
+    lspClient,
+    messages,
+    openedDocuments
+  );
   process.stdout.write(response);
 }
 
@@ -55,7 +62,8 @@ const execAsync = promisify(exec);
 async function runAgent(
   client: OpenAI,
   lspClient: Awaited<ReturnType<typeof LSPClient.fromEnvironment>>,
-  messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[]) {
+  messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[],
+  openedDocuments: Set<string>) {
   while (true) {
     const availableTools = lspClient
       ? [...tools, lspTool]
@@ -162,11 +170,70 @@ async function runAgent(
           content: result,
         });
       } else if (toolCall.function.name === "LSP") {
-        messages.push({
-          role: "tool",
-          tool_call_id: toolCall.id,
-          content: "LSP is not implemented yet",
-        });
+        if (!lspClient) {
+          throw new Error("LSP client is not configured");
+        }
+
+        const { operation, filePath, line, character } = args;
+
+        if (operation === "goToDefinition") {
+          // Resolve the file path and read its contents
+          const absolutePath = resolve(filePath);
+          const fileContents = await readFile(absolutePath, "utf-8");
+          const uri = pathToFileURL(absolutePath).href;
+
+          // Open the document only if it hasn't been opened before
+          if (!openedDocuments.has(uri)) {
+            const extension = extname(absolutePath);
+            const languageId = lspClient.extensionToLanguage[extension];
+
+            await lspClient.notify("textDocument/didOpen", {
+              textDocument: {
+                uri,
+                languageId,
+                version: 1,
+                text: fileContents,
+              },
+            });
+
+            // Mark as opened only after notification succeeds
+            openedDocuments.add(uri);
+          }
+
+          // Ask the language server for the definition
+          const definition = await lspClient.request(
+            "textDocument/definition",
+            {
+              textDocument: { uri },
+              position: {
+                line: line - 1,
+                character: character - 1,
+              },
+            }
+          ) as {
+            uri: string;
+            range: {
+              start: {
+                line: number;
+                character: number;
+              };
+            };
+          };
+
+          // Convert the returned URI into a relative file path
+          const definitionPath = fileURLToPath(definition.uri);
+          const relativePath = relative(process.cwd(), definitionPath);
+
+          // Convert the returned position to one-based indexing
+          const result =
+            `Defined in ${relativePath}:${definition.range.start.line + 1}:${definition.range.start.character + 1}`;
+
+          messages.push({
+            role: "tool",
+            tool_call_id: toolCall.id,
+            content: result,
+          });
+        }
       }
     }
   }
