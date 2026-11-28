@@ -4,7 +4,8 @@ import { exec } from "node:child_process";
 import { promisify } from "node:util";
 import { join } from "node:path";
 import { loadInvokedSkill, getSkills, getSkillMetadata } from "./utils.ts";
-import { tools } from "./constants.ts";
+import { tools, lspTool } from "./constants.ts";
+import { LSPClient } from "./lsp_client.ts";
 
 async function main() {
   const [, , flag, prompt] = process.argv;
@@ -23,6 +24,8 @@ async function main() {
     apiKey: apiKey,
     baseURL: baseURL,
   });
+
+  const lspClient = await LSPClient.fromEnvironment();
 
   const skills = await getSkills();
 
@@ -43,7 +46,7 @@ async function main() {
     },
   ];
 
-  const response = await runAgent(client, messages);
+  const response = await runAgent(client, lspClient, messages);
   process.stdout.write(response);
 }
 
@@ -51,12 +54,16 @@ const execAsync = promisify(exec);
 
 async function runAgent(
   client: OpenAI,
+  lspClient: Awaited<ReturnType<typeof LSPClient.fromEnvironment>>,
   messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[]) {
   while (true) {
+    const availableTools = lspClient
+      ? [...tools, lspTool]
+      : tools;
     const response = await client.chat.completions.create({
       model: "anthropic/claude-haiku-4.5",
       messages: messages,
-      tools: tools,
+      tools: availableTools,
     });
 
     const message = response.choices[0].message;
@@ -139,8 +146,11 @@ async function runAgent(
             },
           ];
 
-          const subAgentResponse = await runAgent(client, subAgentMessages);
-
+          const subAgentResponse = await runAgent(
+            client,
+            lspClient,
+            subAgentMessages
+          );
           result = `Skill ${skillName} ran in a separate context and returned: ${subAgentResponse}`;
         } else {
           result = skillContent;
@@ -150,6 +160,12 @@ async function runAgent(
           role: "tool",
           tool_call_id: toolCall.id,
           content: result,
+        });
+      } else if (toolCall.function.name === "LSP") {
+        messages.push({
+          role: "tool",
+          tool_call_id: toolCall.id,
+          content: "LSP is not implemented yet",
         });
       }
     }
