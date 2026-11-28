@@ -1,5 +1,5 @@
 import { readFile, readdir } from "node:fs/promises";
-import { join } from "node:path";
+import { join, extname } from "node:path";
 import { parse } from "yaml";
 
 export async function getSkills() {
@@ -118,4 +118,55 @@ export async function getSkillMetadata(skillName: string) {
   }
 
   return parse(match[1]);
+}
+
+export async function syncDocument(
+  lspClient: LSPClient | null,
+  documentVersions: Map<string, number>,
+  absolutePath: string,
+  content: string
+) {
+  if (!lspClient) return;
+
+  const extension = extname(absolutePath);
+  const languageId = lspClient.extensionToLanguage[extension];
+
+  // Ignore files not supported by the language server
+  if (!languageId) return;
+
+  const uri = pathToFileURL(absolutePath).href;
+  const currentVersion = documentVersions.get(uri);
+
+  if (currentVersion === undefined) {
+    // Document hasn't been opened yet
+    await lspClient.notify("textDocument/didOpen", {
+      textDocument: {
+        uri,
+        languageId,
+        version: 1,
+        text: content,
+      },
+    });
+
+    // Record state only after successful notification
+    documentVersions.set(uri, 1);
+  } else {
+    // Document is already open; send the complete updated content
+    const newVersion = currentVersion + 1;
+
+    await lspClient.notify("textDocument/didChange", {
+      textDocument: {
+        uri,
+        version: newVersion,
+      },
+      contentChanges: [
+        {
+          text: content,
+        },
+      ],
+    });
+
+    // Advance version only after successful notification
+    documentVersions.set(uri, newVersion);
+  }
 }

@@ -3,7 +3,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { exec } from "node:child_process";
 import { promisify } from "node:util";
 import { join, resolve, extname, relative } from "node:path";
-import { loadInvokedSkill, getSkills, getSkillMetadata } from "./utils.ts";
+import { loadInvokedSkill, getSkills, getSkillMetadata, syncDocument } from "./utils.ts";
 import { tools, lspTool } from "./constants.ts";
 import { LSPClient } from "./lsp_client.ts";
 import { pathToFileURL, fileURLToPath } from "node:url";
@@ -27,8 +27,7 @@ async function main() {
   });
 
   const lspClient = await LSPClient.fromEnvironment();
-  const openedDocuments = new Set<string>();
-
+  const documentVersions = new Map<string, number>();
   const skills = await getSkills();
 
   const skillsPrompt = skills
@@ -52,7 +51,7 @@ async function main() {
     client,
     lspClient,
     messages,
-    openedDocuments
+    documentVersions
   );
   process.stdout.write(response);
 }
@@ -63,7 +62,7 @@ async function runAgent(
   client: OpenAI,
   lspClient: Awaited<ReturnType<typeof LSPClient.fromEnvironment>>,
   messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[],
-  openedDocuments: Set<string>) {
+  documentVersions: Map<string, number>) {
   while (true) {
     const availableTools = lspClient
       ? [...tools, lspTool]
@@ -100,8 +99,20 @@ async function runAgent(
           content: fileContents,
         });
       } else if (toolCall.function.name === "Write") {
-        const fileContents = await writeFile(args.file_path, args.content);
-        // Send the tool result back to the LLM
+        const absolutePath = resolve(args.file_path);
+
+        // First save the file to disk
+        await writeFile(absolutePath, args.content);
+
+        // Then synchronize the saved contents with LSP
+        await syncDocument(
+          lspClient,
+          documentVersions,
+          absolutePath,
+          args.content
+        );
+
+        // Only now return the tool result
         messages.push({
           role: "tool",
           tool_call_id: toolCall.id,
@@ -157,7 +168,8 @@ async function runAgent(
           const subAgentResponse = await runAgent(
             client,
             lspClient,
-            subAgentMessages
+            subAgentMessages,
+            documentVersions
           );
           result = `Skill ${skillName} ran in a separate context and returned: ${subAgentResponse}`;
         } else {
@@ -182,21 +194,13 @@ async function runAgent(
         const uri = pathToFileURL(absolutePath).href;
 
         // Open the document only if it hasn't been opened before
-        if (!openedDocuments.has(uri)) {
-          const extension = extname(absolutePath);
-          const languageId = lspClient.extensionToLanguage[extension];
-
-          await lspClient.notify("textDocument/didOpen", {
-            textDocument: {
-              uri,
-              languageId,
-              version: 1,
-              text: fileContents,
-            },
-          });
-
-          // Mark as opened only after notification succeeds
-          openedDocuments.add(uri);
+        if (!documentVersions.has(uri)) {
+          await syncDocument(
+            lspClient,
+            documentVersions,
+            absolutePath,
+            fileContents
+          );
         }
         if (operation === "goToDefinition") {
 
