@@ -1,6 +1,7 @@
 import { readFile, readdir } from "node:fs/promises";
 import { join, extname } from "node:path";
 import { parse } from "yaml";
+import { pathToFileURL, fileURLToPath } from "node:url";
 
 export async function getSkills() {
   const skillsDirectory = "./.claude/skills";
