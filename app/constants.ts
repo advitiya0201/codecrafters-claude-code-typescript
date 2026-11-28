@@ -76,13 +76,13 @@ export const lspTool = {
   function: {
     name: "LSP",
     description:
-      "Returns the file, line, and character where a symbol is defined.",
+      "Find where a symbol is defined or where it is referenced in the codebase. the file, line, and character where a symbol is defined.",
     parameters: {
       type: "object",
       properties: {
         operation: {
           type: "string",
-          enum: ["goToDefinition"],
+          enum: ["goToDefinition", "findReferences"],
         },
         filePath: {
           type: "string",

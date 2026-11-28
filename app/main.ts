@@ -176,29 +176,29 @@ async function runAgent(
 
         const { operation, filePath, line, character } = args;
 
+        // Resolve the file path and read its contents
+        const absolutePath = resolve(filePath);
+        const fileContents = await readFile(absolutePath, "utf-8");
+        const uri = pathToFileURL(absolutePath).href;
+
+        // Open the document only if it hasn't been opened before
+        if (!openedDocuments.has(uri)) {
+          const extension = extname(absolutePath);
+          const languageId = lspClient.extensionToLanguage[extension];
+
+          await lspClient.notify("textDocument/didOpen", {
+            textDocument: {
+              uri,
+              languageId,
+              version: 1,
+              text: fileContents,
+            },
+          });
+
+          // Mark as opened only after notification succeeds
+          openedDocuments.add(uri);
+        }
         if (operation === "goToDefinition") {
-          // Resolve the file path and read its contents
-          const absolutePath = resolve(filePath);
-          const fileContents = await readFile(absolutePath, "utf-8");
-          const uri = pathToFileURL(absolutePath).href;
-
-          // Open the document only if it hasn't been opened before
-          if (!openedDocuments.has(uri)) {
-            const extension = extname(absolutePath);
-            const languageId = lspClient.extensionToLanguage[extension];
-
-            await lspClient.notify("textDocument/didOpen", {
-              textDocument: {
-                uri,
-                languageId,
-                version: 1,
-                text: fileContents,
-              },
-            });
-
-            // Mark as opened only after notification succeeds
-            openedDocuments.add(uri);
-          }
 
           // Ask the language server for the definition
           const definition = await lspClient.request(
@@ -228,6 +228,81 @@ async function runAgent(
           const result =
             `Defined in ${relativePath}:${definition.range.start.line + 1}:${definition.range.start.character + 1}`;
 
+          messages.push({
+            role: "tool",
+            tool_call_id: toolCall.id,
+            content: result,
+          });
+        } else if (operation === "findReferences") {
+          const references = await lspClient.request(
+            "textDocument/references",
+            {
+              textDocument: { uri },
+              position: {
+                line: line - 1,
+                character: character - 1,
+              },
+              context: {
+                includeDeclaration: true,
+              },
+            }
+          ) as {
+            uri: string;
+            range: {
+              start: {
+                line: number;
+                character: number;
+              };
+            };
+          }[];
+
+          if (references.length === 0) {
+            messages.push({
+              role: "tool",
+              tool_call_id: toolCall.id,
+              content: "No references found.",
+            });
+
+            continue;
+          }
+
+          const groupedReferences = new Map<string, string[]>();
+
+          for (const reference of references) {
+            // Convert URI to absolute filesystem path
+            const absoluteReferencePath = fileURLToPath(reference.uri);
+
+            // Convert to path relative to agent's working directory
+            const relativePath = relative(
+              process.cwd(),
+              absoluteReferencePath
+            );
+
+            // Convert zero-based position to one-based position
+            const line = reference.range.start.line + 1;
+            const character = reference.range.start.character + 1;
+
+            // Get existing references for this file
+            if (!groupedReferences.has(relativePath)) {
+              groupedReferences.set(relativePath, []);
+            }
+
+            groupedReferences.get(relativePath)!.push(
+              `  Line ${line}:${character}`
+            );
+          }
+
+          const result = [
+            `Found ${references.length} references across ${groupedReferences.size} files:`,
+            "",
+            ...Array.from(groupedReferences.entries()).flatMap(
+              ([file, locations]) => [
+                `${file}:`,
+                ...locations,
+                "",
+              ]
+            ),
+          ].join("\n");
           messages.push({
             role: "tool",
             tool_call_id: toolCall.id,
