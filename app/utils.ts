@@ -181,7 +181,7 @@ export async function collectDiagnostics(
 
   const response = await lspClient.notifications(
     state.cursor,
-    10000
+    5000
   ) as NotificationsResponse;
 
   // Advance cursor even if there are no relevant notifications.
