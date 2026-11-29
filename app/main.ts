@@ -3,10 +3,11 @@ import { readFile, writeFile } from "node:fs/promises";
 import { exec } from "node:child_process";
 import { promisify } from "node:util";
 import { join, resolve, extname, relative } from "node:path";
-import { loadInvokedSkill, getSkills, getSkillMetadata, syncDocument } from "./utils.ts";
+import { loadInvokedSkill, getSkills, getSkillMetadata, syncDocument, collectDiagnostics, getNewDiagnostics, appendDiagnosticsToLatestToolResult } from "./utils.ts";
 import { tools, lspTool } from "./constants.ts";
 import { LSPClient } from "./lsp_client.ts";
 import { pathToFileURL, fileURLToPath } from "node:url";
+import { Diagnostic, DiagnosticState, PublishDiagnosticsParams, LSPNotification, NotificationsResponse } from "./models.ts";
 
 async function main() {
   const [, , flag, prompt] = process.argv;
@@ -28,6 +29,13 @@ async function main() {
 
   const lspClient = await LSPClient.fromEnvironment();
   const documentVersions = new Map<string, number>();
+
+  const diagnosticState: DiagnosticState = {
+    cursor: 0,
+    current: new Map(),
+    shown: new Map(),
+  };
+
   const skills = await getSkills();
 
   const skillsPrompt = skills
@@ -51,7 +59,8 @@ async function main() {
     client,
     lspClient,
     messages,
-    documentVersions
+    documentVersions,
+    diagnosticState
   );
   process.stdout.write(response);
 }
@@ -62,7 +71,8 @@ async function runAgent(
   client: OpenAI,
   lspClient: Awaited<ReturnType<typeof LSPClient.fromEnvironment>>,
   messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[],
-  documentVersions: Map<string, number>) {
+  documentVersions: Map<string, number>,
+  diagnosticState: DiagnosticState) {
   while (true) {
     const availableTools = lspClient
       ? [...tools, lspTool]
@@ -72,6 +82,18 @@ async function runAgent(
       messages: messages,
       tools: availableTools,
     });
+
+    // Collect any new diagnostics before asking the model.
+    await collectDiagnostics(
+      lspClient,
+      documentVersions,
+      diagnosticState
+    );
+    const newDiagnostics = getNewDiagnostics(diagnosticState);
+    appendDiagnosticsToLatestToolResult(
+      messages,
+      newDiagnostics
+    );
 
     const message = response.choices[0].message;
 
@@ -169,7 +191,8 @@ async function runAgent(
             client,
             lspClient,
             subAgentMessages,
-            documentVersions
+            documentVersions,
+            diagnosticState
           );
           result = `Skill ${skillName} ran in a separate context and returned: ${subAgentResponse}`;
         } else {
