@@ -77,11 +77,6 @@ async function runAgent(
     const availableTools = lspClient
       ? [...tools, lspTool]
       : tools;
-    const response = await client.chat.completions.create({
-      model: "anthropic/claude-haiku-4.5",
-      messages: messages,
-      tools: availableTools,
-    });
 
     // Collect any new diagnostics before asking the model.
     await collectDiagnostics(
@@ -89,6 +84,13 @@ async function runAgent(
       documentVersions,
       diagnosticState
     );
+
+    const response = await client.chat.completions.create({
+      model: "anthropic/claude-haiku-4.5",
+      messages: messages,
+      tools: availableTools,
+    });
+
     const newDiagnostics = getNewDiagnostics(diagnosticState);
     appendDiagnosticsToLatestToolResult(
       messages,
