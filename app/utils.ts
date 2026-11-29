@@ -1,5 +1,5 @@
 import { readFile, readdir } from "node:fs/promises";
-import { join, extname, relative  } from "node:path";
+import { join, extname, relative } from "node:path";
 import { parse } from "yaml";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import { Diagnostic, DiagnosticState, PublishDiagnosticsParams, LSPNotification, NotificationsResponse } from "./models.ts";
@@ -44,66 +44,66 @@ export async function getSkills() {
 }
 
 export async function loadInvokedSkill(prompt: string): Promise<string> {
-    // If the prompt doesn't start with "/", it's not a skill invocation
-    if (!prompt.startsWith("/")) {
-        return prompt;
+  // If the prompt doesn't start with "/", it's not a skill invocation
+  if (!prompt.startsWith("/")) {
+    return prompt;
+  }
+
+  // Split the prompt into tokens
+  const parts = prompt.split(/\s+/);
+
+  // Extract all consecutive skill names at the beginning
+  const skillNames: string[] = [];
+  let index = 0;
+
+  while (index < parts.length && parts[index].startsWith("/")) {
+    skillNames.push(parts[index].slice(1));
+    index++;
+  }
+
+  // Extract the remaining arguments
+  const args = parts.slice(index);
+  const fullArguments = args.join(" ");
+
+  // Load and process each skill
+  const skillBodies: string[] = [];
+
+  for (const skillName of skillNames) {
+    // Construct the path to the skill file
+    const skillFile = join(
+      ".claude",
+      "skills",
+      skillName,
+      "SKILL.md"
+    );
+
+    // Read the skill file
+    const content = await readFile(skillFile, "utf-8");
+
+    // Extract everything after the YAML frontmatter
+    const match = content.match(
+      /^---\s*\n[\s\S]*?\n---\s*\n?([\s\S]*)$/
+    );
+
+    if (!match) {
+      throw new Error(`Invalid skill file: ${skillFile}`);
     }
 
-    // Split the prompt into tokens
-    const parts = prompt.split(/\s+/);
+    let skillBody = match[1].trim();
 
-    // Extract all consecutive skill names at the beginning
-    const skillNames: string[] = [];
-    let index = 0;
+    // Replace $ARGUMENTS with all passed arguments
+    skillBody = skillBody.replace(/\$ARGUMENTS/g, fullArguments);
 
-    while (index < parts.length && parts[index].startsWith("/")) {
-        skillNames.push(parts[index].slice(1));
-        index++;
-    }
+    // Replace positional arguments ($0, $1, $2, etc.)
+    skillBody = skillBody.replace(/\$(\d+)/g, (_match: string, index: string) => {
+      return args[Number(index)] ?? "";
+    });
 
-    // Extract the remaining arguments
-    const args = parts.slice(index);
-    const fullArguments = args.join(" ");
+    skillBodies.push(skillBody);
+  }
 
-    // Load and process each skill
-    const skillBodies: string[] = [];
-
-    for (const skillName of skillNames) {
-        // Construct the path to the skill file
-        const skillFile = join(
-            ".claude",
-            "skills",
-            skillName,
-            "SKILL.md"
-        );
-
-        // Read the skill file
-        const content = await readFile(skillFile, "utf-8");
-
-        // Extract everything after the YAML frontmatter
-        const match = content.match(
-            /^---\s*\n[\s\S]*?\n---\s*\n?([\s\S]*)$/
-        );
-
-        if (!match) {
-            throw new Error(`Invalid skill file: ${skillFile}`);
-        }
-
-        let skillBody = match[1].trim();
-
-        // Replace $ARGUMENTS with all passed arguments
-        skillBody = skillBody.replace(/\$ARGUMENTS/g, fullArguments);
-
-        // Replace positional arguments ($0, $1, $2, etc.)
-        skillBody = skillBody.replace(/\$(\d+)/g, (_match: string, index: string) => {
-            return args[Number(index)] ?? "";
-        });
-
-        skillBodies.push(skillBody);
-    }
-
-    // Combine all skill bodies
-    return skillBodies.join("\n\n");
+  // Combine all skill bodies
+  return skillBodies.join("\n\n");
 }
 
 export async function getSkillMetadata(skillName: string) {
@@ -219,7 +219,7 @@ export function getDiagnosticKey(diagnostic: Diagnostic): string {
   });
 }
 
-export function getNewDiagnostics(state: DiagnosticState): string {
+export function getNewDiagnostics(state: DiagnosticState, canAppend: boolean): string {
   const newReports: string[] = [];
 
   for (const [uri, diagnostics] of state.current.entries()) {
@@ -244,7 +244,11 @@ export function getNewDiagnostics(state: DiagnosticState): string {
 
     // Remember the current report for the next comparison.
     // This also clears previously shown issues that have disappeared.
-    state.shown.set(uri, currentKeys);
+    // Only mark diagnostics as shown if they can be attached
+    // to a tool result.
+    if (canAppend) {
+      state.shown.set(uri, currentKeys);
+    }
 
     if (newIssues.length > 0) {
       const filePath = relative(process.cwd(), fileURLToPath(uri));

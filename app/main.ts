@@ -85,7 +85,14 @@ async function runAgent(
       diagnosticState
     );
 
-    const newDiagnostics = getNewDiagnostics(diagnosticState);
+    const hasToolResult = messages.some(
+      message => message.role === "tool"
+    );
+
+    const newDiagnostics = getNewDiagnostics(
+      diagnosticState,
+      hasToolResult
+    );
     appendDiagnosticsToLatestToolResult(
       messages,
       newDiagnostics
