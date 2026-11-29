@@ -85,18 +85,16 @@ async function runAgent(
       diagnosticState
     );
 
-    const response = await client.chat.completions.create({
-      model: "anthropic/claude-haiku-4.5",
-      messages: messages,
-      tools: availableTools,
-    });
-
     const newDiagnostics = getNewDiagnostics(diagnosticState);
     appendDiagnosticsToLatestToolResult(
       messages,
       newDiagnostics
     );
-
+    const response = await client.chat.completions.create({
+      model: "anthropic/claude-haiku-4.5",
+      messages: messages,
+      tools: availableTools,
+    });
     const message = response.choices[0].message;
 
     // Save the assistant's response to conversation history
