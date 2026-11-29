@@ -113,13 +113,23 @@ async function runAgent(
       const args = JSON.parse(toolCall.function.arguments);
 
       if (toolCall.function.name === "Read") {
-        const fileContents = await readFile(args.file_path, "utf-8");
-        // Send the tool result back to the LLM
-        messages.push({
-          role: "tool",
-          tool_call_id: toolCall.id,
-          content: fileContents,
-        });
+        try {
+          const fileContents = await readFile(args.file_path, "utf-8");
+          // Send the tool result back to the LLM
+          messages.push({
+            role: "tool",
+            tool_call_id: toolCall.id,
+            content: fileContents,
+          });
+
+        } catch (error) {
+          messages.push({
+            role: "tool",
+            tool_call_id: toolCall.id,
+            content: `Error reading file: ${(error as Error).message}`,
+          });
+
+        }
       } else if (toolCall.function.name === "Write") {
         const absolutePath = resolve(args.file_path);
 
